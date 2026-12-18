@@ -169,10 +169,12 @@ function bootWorkspaceIfNeeded(path) {
   if (workspaceBooted || !WORKSPACE_ROUTES.has(path)) return
   workspaceBooted = true
   lastVisibleRefreshAt = Date.now()
-  store.loadMember().then((ok) => {
-    if (ok && store.member.isMember && store.syncCode) store.pullCloud(false)
-    store.restartAutoRefresh()
-  })
+  if (store.syncCode) {
+    store.loadMember().then((ok) => {
+      if (ok && store.member.isMember && store.syncCode) store.pullCloud(false)
+      store.restartAutoRefresh()
+    })
+  }
   store.refreshAll()
   store.restartAutoRefresh()
 }
