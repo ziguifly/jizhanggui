@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>基掌柜</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <!-- 桌面横版一体化顶栏：左品牌状态 · 中胶囊导航 · 右快捷操作 -->
+  <header class="topbar">
+    <div class="tb-left">
+      <img src="icon.png" alt="基掌柜" class="brand-logo">
+      <span class="brand-name">基掌柜</span>
+      <span id="statusPill" class="status-pill">
+        <i class="status-dot"></i>
+        <span id="statusText">加载中</span>
+      </span>
+    </div>
+
+    <nav class="top-nav" aria-label="主导航">
+      <button type="button" class="nav-pill active" data-tab="watch">自选看盘</button>
+      <button type="button" class="nav-pill" data-tab="diagnose">穿透体检</button>
+      <button type="button" class="nav-pill" data-tab="mine">我的 / 设置</button>
+    </nav>
+
+    <div class="tb-actions">
+      <button id="refreshBtn" type="button" class="ico-btn" title="刷新行情">↻</button>
+      <button id="themeBtn" type="button" class="ico-btn" title="切换深浅色">☾</button>
+      <a id="openWeb" href="https://jizhanggui.app/app" target="_blank" class="web-link" title="在浏览器打开完整版">完整版 ↗</a>
+    </div>
+  </header>
+
+  <!-- 主内容区 -->
+  <main class="workspace">
+    <!-- ==================== Tab 1: 自选看盘（横版：顶信息带 + 左列表/右详情双栏） ==================== -->
+    <section id="paneWatch" class="pane active">
+      <!-- 顶部单行横向信息带：曜石资产条 + 大盘指数 -->
+      <div class="top-strip">
+        <div class="ov-bar">
+          <div class="ov-cell">
+            <span class="ov-k">持仓市值 <em>本机</em></span>
+            <strong class="ov-v" id="ovMv">--</strong>
+            <span class="ov-s" id="ovDay">右侧可记持仓</span>
+          </div>
+          <div class="ov-cell">
+            <span class="ov-k">累计盈亏</span>
+            <strong class="ov-v" id="ovPnl">--</strong>
+            <span class="ov-s" id="ovRate">金额不上传</span>
+          </div>
+          <div class="ov-cell">
+            <span class="ov-k">自选均涨跌</span>
+            <strong class="ov-v" id="ovAvg">--</strong>
+            <span class="ov-s" id="ovTime">--</span>
+          </div>
+          <div class="ov-cell">
+            <span class="ov-k">自选 / 持仓</span>
+            <strong class="ov-v" id="ovCount">0 / 10</strong>
+            <span class="ov-s" id="ovHoldCnt">0 只持仓</span>
+          </div>
+        </div>
+
+        <div id="indexStrip" class="index-strip"></div>
+      </div>
+
+      <!-- 主双栏：左自选列表 + 右常驻详情与编辑面板 -->
+      <div class="split-watch">
+        <!-- 左栏：搜索添加 + 平台筛选 + 基金列表 -->
+        <div class="watch-left">
+          <div class="left-tools">
+            <div class="add-wrap">
+              <div class="add-row">
+                <input id="codeInput" type="text" maxlength="24" placeholder="输入 6 位代码或基金名称搜索添加…" autocomplete="off">
+                <button id="addBtn" type="button">添加</button>
+              </div>
+              <div id="searchDrop" class="search-drop"></div>
+            </div>
+            <div class="filter-bar">
+              <div id="platTabs" class="plat-tabs"></div>
+              <button id="sortBtn" type="button" class="sort-btn" title="点击切换排序">默认</button>
+            </div>
+          </div>
+
+          <div id="list" class="list"></div>
+        </div>
+
+        <!-- 右栏：常驻详情与快捷持仓编辑（点击左侧行即时切换，无需弹窗） -->
+        <aside class="watch-right">
+          <div id="detailEmpty" class="detail-empty">
+            <p>点击左侧任意基金</p>
+            <span>查看净值明细、记录本地持仓与渠道分组</span>
+          </div>
+
+          <div id="detailPane" class="detail-pane" style="display:none;">
+            <div class="dt-head">
+              <div class="dt-title-box">
+                <strong id="dtName">--</strong>
+                <span id="dtMeta">--</span>
+              </div>
+              <div class="dt-rate-box">
+                <strong id="dtRate">--</strong>
+                <span id="dtEst">--</span>
+              </div>
+            </div>
+
+            <div class="dt-grid">
+              <div class="dt-kv"><span>收盘净值</span><b id="dtNav">--</b></div>
+              <div class="dt-kv"><span>近 1 月 / 1 年</span><b id="dtPerf">--</b></div>
+              <div class="dt-kv"><span>基金经理</span><b id="dtMgr">--</b></div>
+              <div class="dt-kv"><span>本地市值 / 盈亏</span><b id="dtHoldVal">未记持仓</b></div>
+            </div>
+
+            <div class="edit-form">
+              <div class="edit-2col">
+                <div>
+                  <label class="field-lbl">持有份额（本机）</label>
+                  <input id="edShares" class="field-ipt" type="number" min="0" step="any" placeholder="如 1000">
+                </div>
+                <div>
+                  <label class="field-lbl">成本价（元/份）</label>
+                  <input id="edCost" class="field-ipt" type="number" min="0" step="any" placeholder="留空按净值">
+                </div>
+              </div>
+              <label class="field-lbl">所属渠道（分组）</label>
+              <div id="edPlatforms" class="plat-picker"></div>
+              <label class="field-lbl">自定义标签</label>
+              <input id="edTag" class="field-ipt" type="text" maxlength="20" placeholder="如 定投、核心仓、消费…">
+            </div>
+
+            <div class="dt-actions">
+              <button id="dtSaveBtn" type="button" class="btn-p">保存设置</button>
+              <button id="dtDiagBtn" type="button" class="btn-a">单基穿透</button>
+            </div>
+            <div class="dt-sub-actions">
+              <button id="dtUpBtn" type="button" class="btn-s" title="上移">↑</button>
+              <button id="dtDownBtn" type="button" class="btn-s" title="下移">↓</button>
+              <button id="dtClearHoldBtn" type="button" class="btn-s">清持仓</button>
+              <button id="dtDelBtn" type="button" class="btn-d" style="margin-left:auto;">移除</button>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ==================== Tab 2: 穿透体检（横版左右双栏：左选基 / 右报告） ==================== -->
+    <section id="paneDiagnose" class="pane">
+      <div class="split-diag">
+        <div class="diag-left">
+          <div class="diag-hd">
+            <strong>选择参与体检基金</strong>
+            <span class="diag-badge">仅传代码与占比 · 绝不传金额</span>
+          </div>
+          <div id="diagChips" class="diag-chips"></div>
+          <div class="diag-foot">
+            <div class="diag-quick">
+              <button id="diagAllBtn" type="button" class="btn-s">全选</button>
+              <button id="diagHoldBtn" type="button" class="btn-s">仅持仓</button>
+              <button id="diagClearBtn" type="button" class="btn-s">清空</button>
+            </div>
+            <button id="diagRunBtn" type="button" class="btn-p" style="width:100%;margin-top:8px;">开始体检</button>
+          </div>
+        </div>
+        <div id="diagResult" class="diag-right">
+          <div class="empty">在左侧勾选基金后点击「开始体检」，透视前十大重仓股查重与板块分布</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== Tab 3: 我的 / 设置（横版双栏） ==================== -->
+    <section id="paneMine" class="pane">
+      <div class="split-mine">
+        <div class="mine-col">
+          <div class="mine-card obsidian">
+            <span id="memberBadge" class="m-badge">免费版</span>
+            <h3 id="memberTitle">免注册使用 · 持仓仅存本机</h3>
+            <p id="memberSub">免费版 10 只自选 · 会员 100 只 + 跨设备云同步</p>
+            <div class="redeem-row">
+              <input id="redeemInput" type="text" maxlength="24" placeholder="输入激活码 JZG-XXXX-XXXX-XXXX" autocomplete="off">
+              <button id="redeemBtn" type="button">兑换</button>
+            </div>
+            <div id="syncRow" class="sync-row" style="display:none;flex-direction:column;align-items:stretch;gap:6px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                <span id="syncStatusText">云同步已开启</span>
+                <button id="syncNowBtn" type="button" class="btn-s dark">立即同步</button>
+              </div>
+              <label style="display:flex;align-items:center;gap:6px;font-size:11px;color:#cbd5e1;cursor:pointer;">
+                <input id="syncHoldCheck" type="checkbox" checked style="accent-color:#6366f1;cursor:pointer;">
+                <span>加密同步持仓份额与成本（本地 AES-256 加密）</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="mine-card">
+            <div class="card-title">数据导入 / 导出（持仓仅存本机）</div>
+            <textarea id="importText" rows="5" placeholder="每行一条：代码,份额,成本,平台,标签&#10;例：161725, 1000, 1.12, 支付宝, 白酒&#10;110022, 500, 3.20, 天天基金, 消费"></textarea>
+            <div class="io-actions">
+              <button id="importBtn" type="button" class="btn-p">本地批量导入</button>
+              <button id="exportBtn" type="button" class="btn-s">导出 CSV（会员）</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="mine-col">
+          <div class="mine-card" style="height:100%;display:flex;flex-direction:column;">
+            <div class="card-title">终端使用说明与隐私承诺</div>
+            <p class="mine-tip" style="margin-top:4px;">
+              <strong>极速唤起：</strong>任意网页按 <code>Alt+J</code> 可一键唤起看盘终端，按 <code>Esc</code> 关闭；扩展图标实时显示今日自选参考均涨跌。
+            </p>
+            <p class="mine-tip" style="margin-top:10px;">
+              <strong>隐私红线：</strong>免费版自选与持仓份额仅存在本机浏览器中，绝不上传。开启会员加密同步后，份额与成本先在本地 AES-256 加密后再中转。
+            </p>
+            <p class="mine-tip" style="margin-top:10px;">
+              <strong>多端联动：</strong>电脑网页、手机与本扩展共用同一会员激活码（最多绑定 3 台设备），自选分组实时同步。
+            </p>
+            <a id="openWebCardBtn" href="https://jizhanggui.app/app" target="_blank" class="btn-p" style="width:100%;margin-top:auto;text-align:center;text-decoration:none;display:block;">打开网页完整版 ↗</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 底部极简合规免责状态栏 -->
+  <footer class="statusbar">
+    <span>估算值仅供参考，以官方净值为准，不构成投资建议 · 免费版数据仅存本机，会员可选加密同步持仓</span>
+    <span>快捷键 Alt+J</span>
+  </footer>
+
+  <!-- Toast（支持 5 秒撤销删除） -->
+  <div id="toast" class="toast" aria-live="polite">
+    <span id="toastMsg"></span>
+    <button id="toastUndo" type="button" style="display:none;">撤销</button>
+  </div>
+
+  <script src="shared.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

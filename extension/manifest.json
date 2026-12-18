@@ -1,0 +1,34 @@
+{
+  "manifest_version": 3,
+  "name": "基掌柜 · 基金自选助手",
+  "version": "1.1.0",
+  "description": "轻量查看基金自选与自算盘中估值，红涨绿跌，支持大盘指数、暗夜模式与快捷键秒开，无广告、不上传持仓。",
+  "permissions": ["storage", "alarms"],
+  "host_permissions": ["https://jizhanggui.app/*"],
+  "icons": {
+    "16": "icon.png",
+    "48": "icon.png",
+    "128": "icon.png"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "基掌柜 · 基金自选助手 (Alt+J)",
+    "default_icon": {
+      "16": "icon.png",
+      "48": "icon.png",
+      "128": "icon.png"
+    }
+  },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Alt+J",
+        "mac": "Alt+J"
+      },
+      "description": "一键打开基掌柜自选弹窗"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  }
+}

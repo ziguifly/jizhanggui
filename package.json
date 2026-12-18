@@ -1,0 +1,11 @@
+{
+  "name": "jizhanggui",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "基掌柜 · 轻量、无广告、隐私优先的基金自选与持仓记账工具（Web / 扩展 / Android）",
+  "scripts": {
+    "dev": "cd web && npm run dev",
+    "build": "cd web && npm ci && npm run build"
+  }
+}
