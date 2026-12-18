@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="./web/public/assets/banner.webp" alt="基掌柜 Banner" width="100%" />
+</p>
+
 # 基掌柜（jizhanggui）
 
 <p align="center">
