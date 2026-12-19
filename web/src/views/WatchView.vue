@@ -1182,6 +1182,13 @@ function onSearchInput() {
     addModal.searching = false
     return
   }
+  // 纯数字输入按 6 位基金代码规则处理：未输满 6 位前不发请求，避免产生无意义的模糊查询
+  if (/^\d+$/.test(q) && q.length < 6) {
+    addModal.results = []
+    addModal.searchErr = ''
+    addModal.searching = false
+    return
+  }
   if (searchCache.has(q)) {
     const cached = searchCache.get(q)
     addModal.results = cached
