@@ -762,7 +762,7 @@
 import { ref, reactive, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import { useFundStore, PLATFORMS, PLATFORM_MAP } from '../stores/fund'
-import { apiGet, friendlyError, fmt, fmtMoney, pct, cls } from '../utils/api'
+import { apiGet, ensureSession, friendlyError, fmt, fmtMoney, pct, cls } from '../utils/api'
 import CustomSelect from '../components/CustomSelect.vue'
 import PlatformPicker from '../components/PlatformPicker.vue'
 
@@ -1146,39 +1146,88 @@ const addModal = reactive({
   submitting: false,
 })
 let searchTimer = null
+let searchSeq = 0
+let searchAbort = null
+const searchCache = new Map()
+
+function abortPendingSearch() {
+  clearTimeout(searchTimer)
+  searchTimer = null
+  if (searchAbort) {
+    searchAbort.abort()
+    searchAbort = null
+  }
+  searchSeq += 1
+}
 
 function openAddModal() {
+  abortPendingSearch()
   addModal.query = ''
   addModal.results = []
   addModal.searchErr = ''
+  addModal.searching = false
   addModal.platform = (store.platformFilter !== 'all' && store.platformFilter !== 'ungrouped') ? store.platformFilter : ''
   addModal.open = true
+  // 打开弹窗时提前静默预热会话（已有有效 Token 时为空操作，避免输入期间堆积多个待发请求）
+  ensureSession().catch(() => {})
   nextTick(() => addInputRef.value?.focus())
 }
 
 function onSearchInput() {
   const q = addModal.query.trim()
-  clearTimeout(searchTimer)
+  abortPendingSearch()
   if (!q || q.length < 2) {
     addModal.results = []
     addModal.searchErr = ''
     addModal.searching = false
     return
   }
+  if (searchCache.has(q)) {
+    const cached = searchCache.get(q)
+    addModal.results = cached
+    addModal.searchErr = cached.length === 0 ? '未找到匹配基金，可直接输入 6 位代码添加' : ''
+    addModal.searching = false
+    return
+  }
+  const seq = searchSeq
+  const delay = /^\d{6}$/.test(q) ? 150 : 380
+  addModal.searching = true
+  addModal.searchErr = ''
   searchTimer = setTimeout(async () => {
-    addModal.searching = true
-    addModal.searchErr = ''
+    // 等待会话 Token 就绪前再次校验输入是否已变更，避免排队释放时发出过期前缀请求
     try {
-      const list = await apiGet('/api/search?q=' + encodeURIComponent(q))
-      addModal.results = Array.isArray(list) ? list : []
-      if (addModal.results.length === 0) addModal.searchErr = '未找到匹配基金，可直接输入 6 位代码添加'
+      await ensureSession()
     } catch (e) {
+      if (seq !== searchSeq) return
+      addModal.results = []
+      addModal.searchErr = friendlyError(e)
+      addModal.searching = false
+      return
+    }
+    if (seq !== searchSeq || q !== addModal.query.trim()) return
+
+    const controller = new AbortController()
+    searchAbort = controller
+    try {
+      const list = await apiGet('/api/search?q=' + encodeURIComponent(q), false, false, controller.signal)
+      if (seq !== searchSeq) return
+      const cleanList = Array.isArray(list) ? list : []
+      if (searchCache.size > 50) {
+        const firstKey = searchCache.keys().next().value
+        if (firstKey) searchCache.delete(firstKey)
+      }
+      searchCache.set(q, cleanList)
+      addModal.results = cleanList
+      if (cleanList.length === 0) addModal.searchErr = '未找到匹配基金，可直接输入 6 位代码添加'
+    } catch (e) {
+      if (seq !== searchSeq || e?.name === 'AbortError') return
       addModal.results = []
       addModal.searchErr = friendlyError(e)
     } finally {
-      addModal.searching = false
+      if (searchAbort === controller) searchAbort = null
+      if (seq === searchSeq) addModal.searching = false
     }
-  }, 260)
+  }, delay)
 }
 
 function onAddEnter() {
@@ -1251,7 +1300,12 @@ function clearHold() {
   holdModal.open = false
 }
 
+watch(() => addModal.open, (isOpen) => {
+  if (!isOpen) abortPendingSearch()
+})
+
 function closeAllModals() {
+  abortPendingSearch()
   addModal.open = false
   holdModal.open = false
   detailCode.value = ''
@@ -1264,6 +1318,7 @@ onMounted(() => {
   window.addEventListener('jzg:close-modals', closeAllModals)
 })
 onBeforeUnmount(() => {
+  abortPendingSearch()
   window.removeEventListener('jzg:close-modals', closeAllModals)
 })
 </script>

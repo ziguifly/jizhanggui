@@ -178,7 +178,14 @@ export async function ensureSession(forceRefresh = false) {
       headers,
       body: JSON.stringify(turnstileToken ? { turnstileToken } : {}),
     })
-    if (!res.ok) throw new Error('HTTP ' + res.status)
+    if (!res.ok) {
+      let msg = 'HTTP ' + res.status
+      try {
+        const errJson = await res.json()
+        if (errJson && errJson.msg) msg = errJson.msg
+      } catch (e) {}
+      throw new Error(msg)
+    }
     const json = await res.json()
     if (json.code !== 0 || !json.data?.token) {
       throw new Error(json.msg || '会话初始化失败')
@@ -228,13 +235,25 @@ export async function apiGetPublic(path, raw = false) {
   return raw ? json : json.data
 }
 
-export async function apiGet(path, raw = false, _retried = false) {
+export async function apiGet(path, raw = false, _retried = false, signal = undefined) {
   const headers = await authHeaders({}, _retried)
-  const res = await fetch(API_BASE + path, { cache: 'no-store', headers })
-  if (res.status === 401 && !_retried) {
-    return apiGet(path, raw, true)
+  if (signal && signal.aborted) {
+    const err = new Error('Aborted')
+    err.name = 'AbortError'
+    throw err
   }
-  if (!res.ok) throw new Error('HTTP ' + res.status)
+  const res = await fetch(API_BASE + path, { cache: 'no-store', headers, signal })
+  if (res.status === 401 && !_retried) {
+    return apiGet(path, raw, true, signal)
+  }
+  if (!res.ok) {
+    let msg = 'HTTP ' + res.status
+    try {
+      const errJson = await res.json()
+      if (errJson && errJson.msg) msg = errJson.msg
+    } catch (e) {}
+    throw new Error(msg)
+  }
   const json = await res.json()
   if (json.code !== 0) throw new Error(json.msg || '请求失败')
   return raw ? json : json.data
@@ -250,7 +269,14 @@ export async function apiPost(path, payload, _retried = false) {
   if (res.status === 401 && !_retried) {
     return apiPost(path, payload, true)
   }
-  if (!res.ok) throw new Error('HTTP ' + res.status)
+  if (!res.ok) {
+    let msg = 'HTTP ' + res.status
+    try {
+      const errJson = await res.json()
+      if (errJson && errJson.msg) msg = errJson.msg
+    } catch (e) {}
+    throw new Error(msg)
+  }
   return await res.json()
 }
 
