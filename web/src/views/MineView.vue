@@ -16,6 +16,9 @@
             <h2>
               <template v-if="store.member.isMember">
                 有效期至 {{ expireDate }}
+                <span v-if="daysLeft <= 7 && daysLeft >= 0" style="font-size:12px;color:var(--up);font-weight:600;margin-left:6px;">
+                  剩余 {{ daysLeft }} 天
+                </span>
               </template>
               <template v-else-if="store.member.expired">
                 会员已于 {{ expireDate }} 到期
@@ -153,6 +156,11 @@ const store = useFundStore()
 const expireDate = computed(() => {
   if (!store.member.expiresAt) return '--'
   return new Date(store.member.expiresAt).toLocaleDateString('zh-CN')
+})
+
+const daysLeft = computed(() => {
+  if (!store.member.expiresAt) return 999
+  return Math.ceil((store.member.expiresAt - Date.now()) / (24 * 60 * 60 * 1000))
 })
 
 const syncDesc = computed(() => {

@@ -684,7 +684,13 @@
           <label style="margin-top:14px;">所属平台（可选，方便分组）</label>
           <PlatformPicker v-model="addModal.platform" />
 
-          <p class="modal-hint">自选与持仓仅保存在你的浏览器本地，免费版不会上传服务器。</p>
+          <p class="modal-hint">
+            {{
+              store.member.isMember && store.syncCode
+                ? '已开启多端云同步：基金代码、标签与平台会同步至云端。'
+                : '自选与持仓仅保存在你的浏览器本地，免费版不会上传服务器。'
+            }}
+          </p>
           <div class="modal-quick">
             <span>示例基金（仅作演示）：</span>
             <button type="button" class="chip" @click="submitAdd('161725')">161725 白酒</button>
@@ -743,7 +749,15 @@
             </strong>
           </div>
           <p class="modal-hint">
-            {{ store.member.isMember ? '会员使用盘中自算估值实时换算盈亏；份额与成本只存本机，不会上传。' : '免费版按收盘净值计算累计盈亏，并展示盘中估算涨跌；份额与成本只存本机，不会上传。' }}
+            <template v-if="store.member.isMember && store.syncCode && store.syncHoldings">
+              会员使用盘中自算估值实时换算盈亏；份额与成本经本地 AES-256 加密后同步多端（可在会员中心关闭）。
+            </template>
+            <template v-else-if="store.member.isMember">
+              会员使用盘中自算估值实时换算盈亏；当前仅存本机，不会上传份额与成本。
+            </template>
+            <template v-else>
+              免费版按收盘净值计算累计盈亏，并展示盘中估算涨跌；份额与成本只存本机，不会上传。
+            </template>
           </p>
         </div>
         <div class="modal-foot hold-foot">

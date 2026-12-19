@@ -55,7 +55,7 @@
         </div>
 
         <hr class="modal-divider">
-        <label for="redeemCodeInput">已有激活码？输入兑换</label>
+        <label for="redeemCodeInput">{{ store.member.isMember ? '更换或绑定新激活码' : '已有激活码？输入兑换' }}</label>
         <input
           id="redeemCodeInput"
           ref="inputRef"
@@ -67,7 +67,12 @@
           @keydown.enter="onRedeem"
         >
         <p class="modal-hint">
-          会员解锁完整穿透体检、60 秒刷新、盘中实时盈亏计算、多设备云同步与 CSV 导出。
+          <template v-if="store.member.isMember">
+            当前设备绑定新激活码后将直接切换为新码有效期（不与原激活码剩余天数叠加）。
+          </template>
+          <template v-else>
+            会员解锁完整穿透体检、60 秒刷新、盘中实时盈亏计算、多设备云同步与 CSV 导出。
+          </template>
           <RouterLink to="/pricing" style="color:var(--brand);" @click="close">了解会员权益</RouterLink>
         </p>
         <p class="modal-hint" style="margin-top:6px;">
@@ -79,7 +84,7 @@
       <div class="modal-foot">
         <button class="btn-ghost" type="button" @click="close">关闭</button>
         <button class="btn-primary" type="button" :disabled="submitting" @click="onRedeem">
-          {{ submitting ? '兑换中…' : '兑换' }}
+          {{ submitting ? '兑换中…' : (store.member.isMember ? '更换' : '兑换') }}
         </button>
       </div>
     </div>
@@ -145,10 +150,20 @@ async function onRedeem() {
 }
 
 async function manualSync() {
+  if (syncingNow.value) return
   syncingNow.value = true
-  await store.pushCloud(true)
-  await store.pullCloud(false)
+  // 先拉取合并（避免直接覆盖另一台设备的新增数据），再按需回写本地最新变动
+  const pulled = await store.pullCloud(true)
+  const pushed = pulled ? await store.pushCloud(false) : false
   syncingNow.value = false
-  store.showToast('云端数据已同步')
+  if (pulled && pushed) {
+    msgText.value = ''
+    msgType.value = ''
+    store.showToast('云端数据已同步')
+  } else {
+    msgText.value = '同步失败，请检查网络后重试（改动已保存在本机）'
+    msgType.value = 'err'
+    store.showToast('云端同步失败，请稍后重试', { type: 'err' })
+  }
 }
 </script>

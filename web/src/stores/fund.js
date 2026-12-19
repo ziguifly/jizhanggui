@@ -321,11 +321,11 @@ export const useFundStore = defineStore('fund', {
     },
 
     async pushCloud(force = false) {
-      if (!this.member.isMember || !this.syncCode || this.syncing) return
+      if (!this.member.isMember || !this.syncCode || this.syncing) return false
       const cleanItems = this.buildCloudPayload()
       const holdMap = this.syncHoldings ? this.buildHoldingsMap() : null
       const hash = JSON.stringify({ cleanItems, syncHoldings: this.syncHoldings, holdMap })
-      if (!force && hash === lastPushedHash) return
+      if (!force && hash === lastPushedHash) return true
       try {
         let encryptedHoldings = ''
         if (this.syncHoldings && holdMap && Object.keys(holdMap).length > 0) {
@@ -339,22 +339,26 @@ export const useFundStore = defineStore('fund', {
         })
         if (res.code !== 0) {
           this.setBanner('cloud', { type: 'err', msg: '云同步失败：' + (res.msg || '请稍后重试') })
+          return false
         } else {
           lastPushedHash = hash
           this.lastSyncAt = Date.now()
           this.setBanner('cloud', null)
+          return true
         }
       } catch (e) {
         this.setBanner('cloud', { type: 'err', msg: '云同步失败，改动已保存在本机：' + friendlyError(e) })
+        return false
       }
     },
 
     async pullCloud(mergeLocal = false) {
-      if (!this.member.isMember || !this.syncCode) return
+      if (!this.member.isMember || !this.syncCode) return false
       this.syncing = true
       this.setBanner('cloud', null)
       let needInitPush = false
       let needMergePush = false
+      let ok = false
       try {
         const res = await apiGet('/api/data?code=' + encodeURIComponent(this.syncCode) + '&clientId=' + encodeURIComponent(this.clientId), true)
         if (res && Array.isArray(res.items)) {
@@ -414,8 +418,10 @@ export const useFundStore = defineStore('fund', {
           this.lastSyncAt = Date.now()
           this.saveItems()
           await this.loadFunds()
+          ok = true
         } else if (res && res.items === null) {
           needInitPush = true
+          ok = true
         }
       } catch (e) {
         this.setBanner('cloud', { type: 'err', msg: '云同步拉取失败，当前显示本机数据：' + friendlyError(e) })
@@ -423,8 +429,10 @@ export const useFundStore = defineStore('fund', {
         this.syncing = false
       }
       if (needInitPush || needMergePush) {
-        await this.pushCloud(true)
+        const pushed = await this.pushCloud(true)
+        if (!pushed) return false
       }
+      return ok
     },
 
     async loadMember() {
@@ -446,11 +454,19 @@ export const useFundStore = defineStore('fund', {
         const res = await apiPost('/api/redeem', { code, clientId: this.clientId })
         if (res.code === 0) {
           this.saveSyncCode(code)
-          await this.loadMember()
+          // 直接使用兑换接口返回的 expiresAt 立即激活会员态，避免二次 GET /api/member 抖动造成状态错位
+          this.member = {
+            isMember: true,
+            expiresAt: res.expiresAt || this.member.expiresAt || 0,
+          }
+          this.memberQueryFailed = false
           this.restartAutoRefresh()
-          await this.pullCloud(true)
-          this.showToast('会员已激活，已切换为 60 秒自动刷新')
-          return { ok: true, msg: '✓ 兑换成功，会员权益与云同步已开启' }
+          const synced = await this.pullCloud(true)
+          this.showToast(synced ? '会员已激活，已切换为 60 秒自动刷新' : '会员已激活（云同步稍后自动重试）')
+          return {
+            ok: true,
+            msg: synced ? '✓ 兑换成功，会员权益与云同步已开启' : '✓ 兑换成功，会员权益已开启（云同步拉取失败，稍后可点立即同步）',
+          }
         }
         return { ok: false, msg: res.msg || '兑换失败' }
       } catch (e) {

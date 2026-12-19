@@ -173,7 +173,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useFundStore } from '../stores/fund'
 import { apiPost, friendlyError } from '../utils/api'
@@ -279,4 +279,14 @@ onMounted(() => {
   }
   runDiagnose()
 })
+
+// 若用户在体检页内兑换激活码升级为会员，自动重跑一次体检以切换为完整版结果
+watch(
+  () => store.member.isMember,
+  (isPro, wasPro) => {
+    if (isPro && !wasPro && selected.value.length > 0 && !loading.value) {
+      runDiagnose()
+    }
+  }
+)
 </script>
