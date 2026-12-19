@@ -1,8 +1,22 @@
 /**
  * 基掌柜 · Capacitor 安卓原生能力桥接（纯浏览器环境自动静默）
  */
-const APP_VERSION = '2.0.0'
-const APP_VERSION_CODE = 2
+const FALLBACK_APP_VERSION = '2.0.0'
+const FALLBACK_APP_VERSION_CODE = 2
+
+export function getAppVersion() {
+  return (typeof window !== 'undefined' && window.JZG_APP_VERSION)
+    ? String(window.JZG_APP_VERSION)
+    : FALLBACK_APP_VERSION
+}
+
+export function getAppVersionCode() {
+  const n = typeof window !== 'undefined' ? Number(window.JZG_APP_VERSION_CODE) : 0
+  return Number.isFinite(n) && n > 0 ? n : FALLBACK_APP_VERSION_CODE
+}
+
+const APP_VERSION = getAppVersion()
+const APP_VERSION_CODE = getAppVersionCode()
 
 function getCap() {
   return typeof window !== 'undefined' && window.Capacitor ? window.Capacitor : null
@@ -53,7 +67,7 @@ export async function exportNativeTextFile(filename, content) {
   }
 }
 
-export function setupNativeBridge(router, showToast) {
+export function setupNativeBridge(router, showToast, onUpdateAvailable) {
   if (!isNativeApp()) return
   document.documentElement.classList.add('is-native-app')
 
@@ -89,22 +103,28 @@ export function setupNativeBridge(router, showToast) {
     })
   }
 
-  // 静默检查更新
+  // 静默检查更新（优先走动态 /api/app-version，失败兜底静态 /app-version.json）
   const base = (window.JZG_API_BASE || '').replace(/\/$/, '')
   if (base && !base.includes('localhost')) {
-    setTimeout(() => {
-      fetch(base + '/app-version.json', { cache: 'no-store' })
-        .then((res) => (res.ok ? res.json() : null))
-        .then((info) => {
-          if (!info || Number(info.versionCode) <= APP_VERSION_CODE || !info.downloadUrl) return
+    setTimeout(async () => {
+      try {
+        let res = await fetch(base + '/api/app-version', { cache: 'no-store' })
+        if (!res.ok) res = await fetch(base + '/app-version.json', { cache: 'no-store' })
+        if (!res.ok) return
+        const info = await res.json()
+        const curCode = getAppVersionCode()
+        if (!info || Number(info.versionCode) <= curCode || !info.downloadUrl) return
+        if (typeof onUpdateAvailable === 'function') {
+          onUpdateAvailable(info)
+        } else {
           showToast?.(`发现新版本 v${info.version}：${info.notes || '优化体验'}`, {
             duration: 8000,
             actionText: '立即下载',
             onAction: () => window.open(info.downloadUrl, '_blank'),
           })
-        })
-        .catch(() => {})
-    }, 3000)
+        }
+      } catch (e) {}
+    }, 2500)
   }
 }
 

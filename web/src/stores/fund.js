@@ -126,6 +126,7 @@ export const useFundStore = defineStore('fund', {
     memberModalOpen: false,
     ioModalOpen: false,
     supportModalOpen: false,
+    updateInfo: null,
     diagnosePresetCodes: null,
     // Toast 队列
     toasts: [],

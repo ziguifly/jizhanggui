@@ -16,6 +16,8 @@ const DIST_DIR = path.join(WEB_DIR, 'dist')
 const OUT_DIR = path.join(APP_DIR, 'www')
 const API_BASE = (process.env.API_BASE || '').trim().replace(/\/$/, '')
 const APP_KEY = (process.env.APP_KEY || '').trim()
+const APP_VERSION = (process.env.APP_VERSION || '').trim()
+const APP_VERSION_CODE = Number(process.env.APP_VERSION_CODE || 0) || 0
 
 function copyDir(src, dst) {
   fs.mkdirSync(dst, { recursive: true })
@@ -44,6 +46,8 @@ if (fs.existsSync(indexFile)) {
   const bootstrap = [
     API_BASE ? `window.JZG_API_BASE=${JSON.stringify(API_BASE)};` : '',
     APP_KEY ? `window.JZG_APP_KEY=${JSON.stringify(APP_KEY)};` : '',
+    APP_VERSION ? `window.JZG_APP_VERSION=${JSON.stringify(APP_VERSION)};` : '',
+    APP_VERSION_CODE > 0 ? `window.JZG_APP_VERSION_CODE=${APP_VERSION_CODE};` : '',
     `if(location.pathname==='/'||location.pathname==='/index.html'){history.replaceState(null,'','/app');}`,
   ].filter(Boolean).join('')
   html = html.replace('</head>', `  <script>${bootstrap}</script>\n</head>`)

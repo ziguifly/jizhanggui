@@ -110,10 +110,11 @@
     </div>
   </footer>
 
-  <!-- 全局弹层：会员中心 + 导入导出 + 微信客服 -->
+  <!-- 全局弹层：会员中心 + 导入导出 + 微信客服 + 版本更新 -->
   <MemberModal />
   <IoModal />
   <SupportModal />
+  <UpdateModal />
 
   <!-- 全局非阻塞 Toast -->
   <div class="toast-wrap" aria-live="polite">
@@ -146,6 +147,7 @@ import { isNativeApp, setupNativeBridge } from './utils/native'
 import MemberModal from './components/MemberModal.vue'
 import IoModal from './components/IoModal.vue'
 import SupportModal from './components/SupportModal.vue'
+import UpdateModal from './components/UpdateModal.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -266,18 +268,26 @@ function initPwaGuide() {
 
 onMounted(() => {
   store.applyTheme(store.theme)
-  setupNativeBridge(router, (m, o) => store.showToast(m, o))
+  setupNativeBridge(
+    router,
+    (m, o) => store.showToast(m, o),
+    (info) => { store.updateInfo = info }
+  )
   initPwaGuide()
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       store.memberModalOpen = false
       store.ioModalOpen = false
+      store.supportModalOpen = false
+      store.updateInfo = null
       window.dispatchEvent(new CustomEvent('jzg:close-modals'))
     }
   })
   window.addEventListener('jzg:close-modals', () => {
     store.memberModalOpen = false
     store.ioModalOpen = false
+    store.supportModalOpen = false
+    store.updateInfo = null
   })
   bootWorkspaceIfNeeded(route.path)
   document.addEventListener('visibilitychange', () => {
