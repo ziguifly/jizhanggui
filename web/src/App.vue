@@ -296,6 +296,8 @@ onMounted(() => {
       if (now - lastVisibleRefreshAt >= 30 * 1000) {
         lastVisibleRefreshAt = now
         store.refreshAll()
+        // 切回前台时顺带校验会员状态：吊销 / 解绑 / 到期后最迟下次回到前台即同步
+        if (store.syncCode || store.member.isMember) store.loadMember()
       }
     }
   })
