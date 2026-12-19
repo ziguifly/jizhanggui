@@ -24,6 +24,7 @@ const FUNDS_CACHE_KEY = 'jizhanggui_funds_cache_v1'
 const INDICES_CACHE_KEY = 'jizhanggui_indices_cache_v1'
 const CLIENT_KEY = 'jizhanggui_client_v1'
 const SYNC_CODE_KEY = 'jizhanggui_sync_code'
+const MEMBER_CACHE_KEY = 'jizhanggui_member_cache_v1'
 const SYNC_HOLDINGS_KEY = 'jizhanggui_sync_holdings_v1'
 const THEME_KEY = 'jizhanggui_theme'
 const TIP_DISMISS_KEY = 'jizhanggui_grouptip_off'
@@ -89,6 +90,19 @@ function loadIndicesCache() {
   }
 }
 
+function loadMemberCache() {
+  try {
+    const raw = localStorage.getItem(MEMBER_CACHE_KEY)
+    if (!raw) return { isMember: false }
+    const m = JSON.parse(raw)
+    if (m && m.isMember && (!m.expiresAt || Number(m.expiresAt) > Date.now())) {
+      return { isMember: true, expiresAt: Number(m.expiresAt) || 0 }
+    }
+    if (m && m.expired) return { isMember: false, expired: true, expiresAt: Number(m.expiresAt) || 0 }
+  } catch (e) {}
+  return { isMember: false }
+}
+
 let pushTimer = null
 let lastPushedHash = ''
 let refreshTimer = null
@@ -102,7 +116,7 @@ export const useFundStore = defineStore('fund', {
     indices: loadIndicesCache(),
     indexError: '',
     clientId: loadClientId(),
-    member: { isMember: false },
+    member: loadMemberCache(),
     memberQueryFailed: false,
     syncCode: (() => { try { return localStorage.getItem(SYNC_CODE_KEY) || '' } catch { return '' } })(),
     // 会员可选开关：同步持仓份额与成本（本地 AES-256-GCM 加密后上传，默认开启）
@@ -258,6 +272,15 @@ export const useFundStore = defineStore('fund', {
     saveSyncCode(code) {
       this.syncCode = code || ''
       try { code ? localStorage.setItem(SYNC_CODE_KEY, code) : localStorage.removeItem(SYNC_CODE_KEY) } catch (e) {}
+    },
+    saveMemberCache(member) {
+      try {
+        if (member && (member.isMember || member.expired)) {
+          localStorage.setItem(MEMBER_CACHE_KEY, JSON.stringify(member))
+        } else {
+          localStorage.removeItem(MEMBER_CACHE_KEY)
+        }
+      } catch (e) {}
     },
     dismissGroupTip() {
       this.groupTipDismissed = true
@@ -439,6 +462,7 @@ export const useFundStore = defineStore('fund', {
       try {
         this.member = await apiGet('/api/member?clientId=' + encodeURIComponent(this.clientId))
         this.memberQueryFailed = false
+        this.saveMemberCache(this.member)
         if (!this.member.isMember) this.saveSyncCode('')
         return true
       } catch (e) {
@@ -459,6 +483,7 @@ export const useFundStore = defineStore('fund', {
             isMember: true,
             expiresAt: res.expiresAt || this.member.expiresAt || 0,
           }
+          this.saveMemberCache(this.member)
           this.memberQueryFailed = false
           this.restartAutoRefresh()
           const synced = await this.pullCloud(true)

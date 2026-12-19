@@ -148,7 +148,7 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, onMounted } from 'vue'
 import { useFundStore } from '../stores/fund'
 
 const store = useFundStore()
@@ -172,5 +172,11 @@ const syncDesc = computed(() => {
     return `最近同步于 ${t} · ${mode}`
   }
   return `已绑定激活码 · ${mode}`
+})
+
+onMounted(() => {
+  if (store.syncCode && !store.member.isMember) {
+    store.loadMember()
+  }
 })
 </script>
