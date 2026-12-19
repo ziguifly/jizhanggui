@@ -70,7 +70,8 @@ jobs:
         working-directory: android-app
         run: |
           rm -rf android/app/src/main/res/mipmap-anydpi-v26
-          python3 -c '
+          python3 -c "import PIL" 2>/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq python3-pil)
+          python3 - <<'PY'
           import os
           from PIL import Image
           src = Image.open("../web/public/assets/logo.png").convert("RGBA")
@@ -79,12 +80,12 @@ jobs:
           square.paste(src, ((side - src.width) // 2, (side - src.height) // 2), src)
           sizes = {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}
           for d, px in sizes.items():
-            out_dir = f"android/app/src/main/res/mipmap-{d}"
-            os.makedirs(out_dir, exist_ok=True)
-            resized = square.resize((px, px), Image.Resampling.LANCZOS)
-            resized.save(f"{out_dir}/ic_launcher.png")
-            resized.save(f"{out_dir}/ic_launcher_round.png")
-          '
+              out_dir = f"android/app/src/main/res/mipmap-{d}"
+              os.makedirs(out_dir, exist_ok=True)
+              resized = square.resize((px, px), Image.Resampling.LANCZOS)
+              resized.save(f"{out_dir}/ic_launcher.png")
+              resized.save(f"{out_dir}/ic_launcher_round.png")
+          PY
 
       - name: Build Android APK
         working-directory: android-app/android
