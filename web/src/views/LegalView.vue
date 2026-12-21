@@ -45,7 +45,7 @@
         <p><strong>2. 会员开通信息（如开通会员）</strong></p>
         <p>如果你开通会员，我们可能通过第三方平台获取你的开通状态（如订单号、有效期），用于权益验证。我们不主动收集你的姓名、身份证号、手机号等个人身份信息。</p>
         <p><strong>3. 匿名访问与安全限流</strong></p>
-        <p>为保障服务稳定、防止恶意脚本刷量，服务器仅在内存中临时处理请求来源 IP 用于限流防护（不持久化保存），并可能记录匿名技术日志（如接口错误与缓存状态），不包含可识别你个人身份的信息。同时，本站使用 Cloudflare Turnstile 无感人机校验服务防范自动化攻击，相关验证数据处理适用 <a href="https://www.cloudflare.com/turnstile-privacy-policy/" target="_blank" rel="noopener noreferrer" style="color:var(--brand);">Cloudflare Turnstile Privacy Addendum</a>。</p>
+        <p>为保障服务稳定、防止恶意脚本刷量，服务器仅在内存中临时处理请求来源 IP 用于限流防护（不持久化保存），并可能记录匿名技术日志（如接口错误与缓存状态），不包含可识别你个人身份的信息。</p>
         <h2>二、我们不使用的数据</h2>
         <ul>
           <li><strong>不对你的持仓做任何画像、分析、展示或商业变现</strong>——免费版持仓仅存本机，会员仅在你主动开启持仓同步时，经本地 AES-256 加密后用于本人多端恢复。</li>

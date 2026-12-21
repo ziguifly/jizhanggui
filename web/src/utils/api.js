@@ -90,8 +90,8 @@ async function getTurnstileToken(siteKey) {
       if (settled) return
       settled = true
       cleanup()
-      reject(new Error('安全验证超时，请刷新重试'))
-    }, 12000)
+      reject(new Error('安全验证超时，请检查网络或刷新重试'))
+    }, 25000)
 
     try {
       widgetId = window.turnstile.render(host, {
@@ -105,12 +105,20 @@ async function getTurnstileToken(siteKey) {
           cleanup()
           resolve(token)
         },
-        'error-callback': () => {
+        'error-callback': (errCode) => {
           if (settled) return
           settled = true
           clearTimeout(timer)
           cleanup()
-          reject(new Error('安全验证未通过，请刷新重试'))
+          const suffix = errCode ? `（${errCode}）` : ''
+          reject(new Error(`安全验证未通过${suffix}，请刷新重试`))
+        },
+        'timeout-callback': () => {
+          if (settled) return
+          settled = true
+          clearTimeout(timer)
+          cleanup()
+          reject(new Error('安全验证超时，请刷新重试'))
         },
       })
     } catch (e) {
@@ -124,15 +132,15 @@ async function getTurnstileToken(siteKey) {
   })
 }
 
-const PROD_TURNSTILE_SITE_KEY = '0x4AAAAAAG0QMBMrkMDxLrQC'
+const PROD_TURNSTILE_SITE_KEY = ''
 
 async function fetchSessionConfig() {
   if (cachedConfig) return cachedConfig
-  // 生产主域名直出公开 Site Key，直接省去 1 轮跨洋 GET /api/session/config 往返延迟
+  // 生产主域名已关闭 Turnstile 无感验证（依赖 HMAC 会话 + IP/UA 绑定 + 限流），免去脚本加载与额外往返延迟
   if (typeof location !== 'undefined' && /^(www\.)?jizhanggui\.app$/i.test(location.hostname)) {
     cachedConfig = {
       sessionRequired: true,
-      turnstileRequired: true,
+      turnstileRequired: false,
       turnstileSiteKey: PROD_TURNSTILE_SITE_KEY,
     }
     return cachedConfig

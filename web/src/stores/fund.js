@@ -106,6 +106,7 @@ function loadMemberCache() {
 let pushTimer = null
 let lastPushedHash = ''
 let refreshTimer = null
+let lastRedeemedAt = 0
 let toastSeed = 0
 
 export const useFundStore = defineStore('fund', {
@@ -460,7 +461,13 @@ export const useFundStore = defineStore('fund', {
 
     async loadMember() {
       try {
-        this.member = await apiGet('/api/member?clientId=' + encodeURIComponent(this.clientId))
+        const res = await apiGet('/api/member?clientId=' + encodeURIComponent(this.clientId))
+        // 兑换后 90 秒内忽略非会员瞬态结果（兼容 KV 跨节点传播延迟，防止误清空刚绑定的 syncCode）
+        if (!res.isMember && !res.expired && lastRedeemedAt > 0 && Date.now() - lastRedeemedAt < 90 * 1000) {
+          this.memberQueryFailed = false
+          return true
+        }
+        this.member = res
         this.memberQueryFailed = false
         this.saveMemberCache(this.member)
         if (!this.member.isMember) this.saveSyncCode('')
@@ -477,6 +484,7 @@ export const useFundStore = defineStore('fund', {
       try {
         const res = await apiPost('/api/redeem', { code, clientId: this.clientId })
         if (res.code === 0) {
+          lastRedeemedAt = Date.now()
           this.saveSyncCode(code)
           // 直接使用兑换接口返回的 expiresAt 立即激活会员态，避免二次 GET /api/member 抖动造成状态错位
           this.member = {
