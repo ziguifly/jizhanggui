@@ -40,6 +40,23 @@
                 >
                 <span>同步持仓份额与成本（本地 AES-256 加密后同步；关闭即清除云端密文）</span>
               </label>
+              <div v-if="store.syncHoldings" style="margin-top:8px;">
+                <button type="button" class="inline-link-btn" style="font-size:11.5px;" @click="e2eeOpen = !e2eeOpen">
+                  {{ e2eeOpen ? '收起高级加密设置 ⌃' : (store.customSyncPassphrase ? '🔒 已启用自定义口令（零知识 E2EE）' : '高级：自定义加密口令（零知识 E2EE）⌄') }}
+                </button>
+                <div v-if="e2eeOpen" style="margin-top:6px;display:flex;gap:6px;align-items:center;">
+                  <input
+                    v-model="customPassInput"
+                    type="password"
+                    placeholder="留空则使用激活码默认加密"
+                    style="flex:1;padding:6px 8px;font-size:12px;border-radius:7px;border:1px solid var(--line-strong);background:var(--surface);color:var(--ink);"
+                  >
+                  <button type="button" class="btn-ghost btn-sm" @click="saveCustomPass">保存口令</button>
+                </div>
+                <p v-if="e2eeOpen" style="margin:4px 0 0;font-size:11px;color:var(--ink-3);line-height:1.4;">
+                  自定义口令永不上传服务器，遗忘将无法解密云端持仓；多台设备需填写相同口令。
+                </p>
+              </div>
             </span>
             <span v-else style="font-size:12px;">输入激活码即可开启多设备云同步</span>
           </template>
@@ -102,6 +119,8 @@ const msgType = ref('')
 const submitting = ref(false)
 const syncingNow = ref(false)
 const inputRef = ref(null)
+const e2eeOpen = ref(false)
+const customPassInput = ref('')
 
 const expireDate = computed(() => {
   if (!store.member.expiresAt) return '—'
@@ -123,10 +142,17 @@ watch(() => store.memberModalOpen, (open) => {
   if (open) {
     msgText.value = ''
     msgType.value = ''
+    e2eeOpen.value = false
+    customPassInput.value = store.customSyncPassphrase || ''
     store.loadMember()
     nextTick(() => inputRef.value?.focus())
   }
 })
+
+async function saveCustomPass() {
+  await store.setCustomSyncPassphrase(customPassInput.value)
+  e2eeOpen.value = false
+}
 
 function close() {
   store.memberModalOpen = false

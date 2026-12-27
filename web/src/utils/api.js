@@ -134,17 +134,28 @@ async function getTurnstileToken(siteKey) {
 
 const PROD_TURNSTILE_SITE_KEY = ''
 
+async function solvePow(difficulty) {
+  const bits = Math.min(20, Math.max(0, parseInt(difficulty, 10) || 0))
+  if (bits === 0) return null
+  const ts = Math.floor(Date.now() / 1000)
+  const enc = new TextEncoder()
+  for (let nonce = 0; nonce < 2000000; nonce++) {
+    const digest = new Uint8Array(
+      await crypto.subtle.digest('SHA-256', enc.encode(`jzg-pow:${ts}:${nonce}`))
+    )
+    let zeroBits = 0
+    for (const byte of digest) {
+      if (byte === 0) { zeroBits += 8; continue }
+      zeroBits += Math.clz32(byte) - 24
+      break
+    }
+    if (zeroBits >= bits) return { ts, nonce: String(nonce) }
+  }
+  return null
+}
+
 async function fetchSessionConfig() {
   if (cachedConfig) return cachedConfig
-  // 生产主域名已关闭 Turnstile 无感验证（依赖 HMAC 会话 + IP/UA 绑定 + 限流），免去脚本加载与额外往返延迟
-  if (typeof location !== 'undefined' && /^(www\.)?jizhanggui\.app$/i.test(location.hostname)) {
-    cachedConfig = {
-      sessionRequired: true,
-      turnstileRequired: false,
-      turnstileSiteKey: PROD_TURNSTILE_SITE_KEY,
-    }
-    return cachedConfig
-  }
   try {
     const res = await fetch(API_BASE + '/api/session/config', { cache: 'no-store' })
     if (res.ok) {
@@ -155,7 +166,7 @@ async function fetchSessionConfig() {
       }
     }
   } catch (e) {}
-  return { sessionRequired: true, turnstileRequired: false, turnstileSiteKey: '' }
+  return { sessionRequired: true, turnstileRequired: false, turnstileSiteKey: PROD_TURNSTILE_SITE_KEY, powDifficulty: 0 }
 }
 
 /** 获取有效会话 Token（并发请求共享同一个 Promise，用户全程无感） */
@@ -176,15 +187,18 @@ export async function ensureSession(forceRefresh = false) {
     const appKey = (typeof window !== 'undefined' && window.JZG_APP_KEY) ? String(window.JZG_APP_KEY) : ''
     if (appKey) headers['X-App-Key'] = appKey
 
-    let turnstileToken = ''
+    const bodyObj = {}
     if (cfg.turnstileRequired && cfg.turnstileSiteKey && !appKey) {
-      turnstileToken = await getTurnstileToken(cfg.turnstileSiteKey)
+      bodyObj.turnstileToken = await getTurnstileToken(cfg.turnstileSiteKey)
+    }
+    if (cfg.powDifficulty > 0 && !appKey) {
+      bodyObj.pow = await solvePow(cfg.powDifficulty)
     }
 
     const res = await fetch(API_BASE + '/api/session', {
       method: 'POST',
       headers,
-      body: JSON.stringify(turnstileToken ? { turnstileToken } : {}),
+      body: JSON.stringify(bodyObj),
     })
     if (!res.ok) {
       let msg = 'HTTP ' + res.status

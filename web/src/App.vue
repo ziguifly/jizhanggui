@@ -110,11 +110,12 @@
     </div>
   </footer>
 
-  <!-- 全局弹层：会员中心 + 导入导出 + 微信客服 + 版本更新 -->
+  <!-- 全局弹层：会员中心 + 导入导出 + 微信客服 + 版本更新 + 收益日历 -->
   <MemberModal />
   <IoModal />
   <SupportModal />
   <UpdateModal />
+  <ProfitCalendar />
 
   <!-- 全局非阻塞 Toast -->
   <div class="toast-wrap" aria-live="polite">
@@ -148,6 +149,7 @@ import MemberModal from './components/MemberModal.vue'
 import IoModal from './components/IoModal.vue'
 import SupportModal from './components/SupportModal.vue'
 import UpdateModal from './components/UpdateModal.vue'
+import ProfitCalendar from './components/ProfitCalendar.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -279,6 +281,7 @@ onMounted(() => {
       store.memberModalOpen = false
       store.ioModalOpen = false
       store.supportModalOpen = false
+      store.profitCalendarOpen = false
       store.updateInfo = null
       window.dispatchEvent(new CustomEvent('jzg:close-modals'))
     }
@@ -287,6 +290,7 @@ onMounted(() => {
     store.memberModalOpen = false
     store.ioModalOpen = false
     store.supportModalOpen = false
+    store.profitCalendarOpen = false
     store.updateInfo = null
   })
   bootWorkspaceIfNeeded(route.path)

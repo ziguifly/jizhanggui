@@ -2,22 +2,11 @@ import { defineStore } from 'pinia'
 import { apiGet, apiGetPublic, apiPost, friendlyError } from '../utils/api'
 import { encryptHoldings, decryptHoldings } from '../utils/crypto'
 import { syncNativeStatusBar, exportNativeTextFile, isNativeApp } from '../utils/native'
+import { PLATFORMS, PLATFORM_MAP, PLATFORM_NAME_TO_KEY, normalizeItem } from '../../../packages/core/platforms.js'
+import { calcHoldingMetrics as coreCalcHoldingMetrics, recalcHoldingFromTxns } from '../../../packages/core/metrics.js'
+import { mergeCloudItems, mergeTxnsMap } from '../../../packages/core/sync-merge.js'
 
-export const PLATFORMS = [
-  { key: 'alipay', name: '支付宝', short: '支', clr: '#1677ff' },
-  { key: 'eastmoney', name: '天天基金', short: '天', clr: '#e11d48' },
-  { key: 'licaitong', name: '理财通', short: '理', clr: '#059669' },
-  { key: 'bank', name: '银行', short: '银', clr: '#7c3aed' },
-  { key: 'other', name: '其他', short: '他', clr: '#64748b' },
-]
-export const PLATFORM_MAP = Object.fromEntries(PLATFORMS.map((p) => [p.key, p]))
-export const PLATFORM_NAME_TO_KEY = {
-  alipay: 'alipay', '支付宝': 'alipay', '蚂蚁': 'alipay', '蚂蚁财富': 'alipay',
-  eastmoney: 'eastmoney', '天天基金': 'eastmoney', '天天': 'eastmoney', '东财': 'eastmoney',
-  licaitong: 'licaitong', '理财通': 'licaitong', '微信': 'licaitong', '腾讯理财通': 'licaitong',
-  bank: 'bank', '银行': 'bank', '招行': 'bank', '招商银行': 'bank',
-  other: 'other', '其他': 'other',
-}
+export { PLATFORMS, PLATFORM_MAP, PLATFORM_NAME_TO_KEY }
 
 const STORAGE_KEY = 'jizhanggui_items_v1'
 const FUNDS_CACHE_KEY = 'jizhanggui_funds_cache_v1'
@@ -26,19 +15,36 @@ const CLIENT_KEY = 'jizhanggui_client_v1'
 const SYNC_CODE_KEY = 'jizhanggui_sync_code'
 const MEMBER_CACHE_KEY = 'jizhanggui_member_cache_v1'
 const SYNC_HOLDINGS_KEY = 'jizhanggui_sync_holdings_v1'
+const CLOUD_VER_KEY = 'jizhanggui_cloud_ver_v1'
+const CUSTOM_PASS_KEY = 'jizhanggui_custom_pass_v1'
 const THEME_KEY = 'jizhanggui_theme'
 const TIP_DISMISS_KEY = 'jizhanggui_grouptip_off'
+const PRIVACY_MASK_KEY = 'jizhanggui_privacy_mask'
+const TXNS_KEY = 'jizhanggui_txns_v1'
+const DAILY_PNL_KEY = 'jizhanggui_daily_pnl_v1'
 
 const DEFAULT_ITEMS = []
 
-function normalizeItem(it) {
-  return {
-    code: String(it.code || '').trim(),
-    tag: String(it.tag || '').slice(0, 20),
-    shares: Number(it.shares) > 0 ? Number(it.shares) : 0,
-    cost: Number(it.cost) > 0 ? Number(it.cost) : 0,
-    platform: PLATFORM_MAP[it.platform] ? it.platform : '',
-  }
+function loadTxns() {
+  try {
+    const raw = localStorage.getItem(TXNS_KEY)
+    if (!raw) return {}
+    const obj = JSON.parse(raw)
+    return obj && typeof obj === 'object' && !Array.isArray(obj) ? obj : {}
+  } catch (e) { return {} }
+}
+
+function loadDailyPnl() {
+  try {
+    const raw = localStorage.getItem(DAILY_PNL_KEY)
+    if (!raw) return {}
+    const obj = JSON.parse(raw)
+    return obj && typeof obj === 'object' && !Array.isArray(obj) ? obj : {}
+  } catch (e) { return {} }
+}
+
+function todayStrBJ() {
+  return new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10)
 }
 
 function loadClientId() {
@@ -122,6 +128,8 @@ export const useFundStore = defineStore('fund', {
     syncCode: (() => { try { return localStorage.getItem(SYNC_CODE_KEY) || '' } catch { return '' } })(),
     // 会员可选开关：同步持仓份额与成本（本地 AES-256-GCM 加密后上传，默认开启）
     syncHoldings: (() => { try { return localStorage.getItem(SYNC_HOLDINGS_KEY) !== '0' } catch { return true } })(),
+    cloudVersion: (() => { try { return Number(localStorage.getItem(CLOUD_VER_KEY) || 0) || 0 } catch { return 0 } })(),
+    customSyncPassphrase: (() => { try { return localStorage.getItem(CUSTOM_PASS_KEY) || '' } catch { return '' } })(),
     syncing: false,
     lastSyncAt: 0,
     banners: {},
@@ -137,10 +145,16 @@ export const useFundStore = defineStore('fund', {
     selectedCodes: [],
     expandedCodes: [],
     collapsedPlatforms: [],
+    // 隐私防窥模式（隐藏所有金额/份额/盈亏）
+    privacyMasked: (() => { try { return localStorage.getItem(PRIVACY_MASK_KEY) === '1' } catch { return false } })(),
+    // 本地轻交易流水 & 每日收益快照（收益日历）
+    txnsByCode: loadTxns(),
+    dailyPnl: loadDailyPnl(),
     // 全局弹层 & 体检预选
     memberModalOpen: false,
     ioModalOpen: false,
     supportModalOpen: false,
+    profitCalendarOpen: false,
     updateInfo: null,
     diagnosePresetCodes: null,
     // Toast 队列
@@ -160,6 +174,15 @@ export const useFundStore = defineStore('fund', {
       const rates = s.funds.filter((f) => !f.error && Number.isFinite(f.estimateRate)).map((f) => f.estimateRate)
       if (!rates.length) return null
       return rates.reduce((a, b) => a + b, 0) / rates.length
+    },
+    navUpdateProgress: (s) => {
+      const valid = s.funds.filter((f) => f && !f.error)
+      const total = valid.length
+      if (total === 0) return { show: false, updated: 0, total: 0, pct: 0 }
+      const updated = valid.filter((f) => f.navUpdatedToday).length
+      const anyRealtime = valid.some((f) => f.realtime)
+      const show = !anyRealtime && updated > 0
+      return { show, updated, total, pct: Math.round((updated / total) * 100) }
     },
     portfolioTotals() {
       let totalMv = 0
@@ -240,6 +263,78 @@ export const useFundStore = defineStore('fund', {
     toggleTheme() {
       this.applyTheme(this.theme === 'dark' ? 'light' : 'dark')
     },
+    togglePrivacyMask() {
+      this.privacyMasked = !this.privacyMasked
+      try { localStorage.setItem(PRIVACY_MASK_KEY, this.privacyMasked ? '1' : '0') } catch (e) {}
+    },
+    saveTxns() {
+      try { localStorage.setItem(TXNS_KEY, JSON.stringify(this.txnsByCode)) } catch (e) {}
+    },
+    saveDailyPnl() {
+      try {
+        const keys = Object.keys(this.dailyPnl).sort()
+        if (keys.length > 365) {
+          for (const k of keys.slice(0, keys.length - 365)) delete this.dailyPnl[k]
+        }
+        localStorage.setItem(DAILY_PNL_KEY, JSON.stringify(this.dailyPnl))
+      } catch (e) {}
+    },
+    recordDailyPnlSnapshot() {
+      const totals = this.portfolioTotals
+      if (!totals.hasHold) return
+      const bj = new Date(Date.now() + 8 * 60 * 60 * 1000)
+      const day = bj.getUTCDay()
+      if (day === 0 || day === 6) return
+      const today = todayStrBJ()
+      const heldCodes = this.items.filter((it) => it.shares > 0).map((it) => it.code)
+      const heldFunds = heldCodes.map((c) => this.fundsByCode.get(c)).filter((f) => f && !f.error)
+      if (heldFunds.length === 0) return
+      const allConfirmed = heldFunds.every((f) => f.navUpdatedToday)
+      this.dailyPnl[today] = {
+        dayPnl: Number(totals.totalDayPnl.toFixed(2)),
+        totalMv: Number(totals.totalMv.toFixed(2)),
+        totalPnl: Number(totals.totalPnl.toFixed(2)),
+        confirmed: allConfirmed,
+        updatedAt: Date.now(),
+      }
+      this.saveDailyPnl()
+    },
+    addTransaction(code, draft) {
+      const it = this.items.find((x) => x.code === code)
+      if (!it) return
+      const list = Array.isArray(this.txnsByCode[code]) ? [...this.txnsByCode[code]] : []
+      const tx = {
+        id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+        date: String(draft.date || todayStrBJ()).slice(0, 10),
+        type: String(draft.type || 'buy'),
+        amount: Math.max(0, Number(draft.amount) || 0),
+        nav: Math.max(0, Number(draft.nav) || 0),
+        fee: Math.max(0, Number(draft.fee) || 0),
+      }
+      list.unshift(tx)
+      this.txnsByCode = { ...this.txnsByCode, [code]: list.slice(0, 200) }
+      this.saveTxns()
+      const summary = recalcHoldingFromTxns(this.txnsByCode[code])
+      it.shares = summary.shares
+      it.cost = summary.cost
+      it.updatedAt = Date.now()
+      this.afterDataChange()
+      this.showToast(`已记账并更新持仓：${summary.shares} 份 / 成本 ${summary.cost}`)
+    },
+    removeTransaction(code, id) {
+      const list = Array.isArray(this.txnsByCode[code]) ? this.txnsByCode[code].filter((t) => t.id !== id) : []
+      this.txnsByCode = { ...this.txnsByCode, [code]: list }
+      this.saveTxns()
+      const it = this.items.find((x) => x.code === code)
+      if (it) {
+        const summary = recalcHoldingFromTxns(list)
+        it.shares = summary.shares
+        it.cost = summary.cost
+        it.updatedAt = Date.now()
+        this.afterDataChange()
+      }
+      this.showToast('已删除该笔流水并重算持仓')
+    },
 
     showToast(msg, opts = {}) {
       const id = ++toastSeed
@@ -290,27 +385,16 @@ export const useFundStore = defineStore('fund', {
 
     calcHoldingMetrics(it) {
       const f = this.fundsByCode.get(it.code)
-      if (!(it.shares > 0) || !f || f.error || !(Number(f.nav) > 0)) return null
-      const price = this.member.isMember && Number.isFinite(f.estimate) ? f.estimate : f.nav
-      const marketValue = price * it.shares
-      const baseCost = it.cost > 0 ? it.cost : f.nav
-      const totalProfit = (price - baseCost) * it.shares
-      const totalCost = baseCost * it.shares
-      const totalRate = totalCost > 0 ? (totalProfit / totalCost) * 100 : 0
-      const estRate = Number.isFinite(f.estimateRate) ? f.estimateRate : 0
-      let dayProfit = 0
-      if (f.realtime) {
-        dayProfit = f.nav * (estRate / 100) * it.shares
-      } else {
-        const denom = 1 + estRate / 100
-        const prevNav = denom > 0 ? f.nav / denom : f.nav
-        dayProfit = (f.nav - prevNav) * it.shares
-      }
-      return { price, marketValue, totalCost, totalProfit, totalRate, dayProfit }
+      return coreCalcHoldingMetrics(it, f, this.member.isMember)
     },
 
     buildCloudPayload() {
-      return this.items.map(({ code, tag, platform }) => ({ code, tag, platform }))
+      return this.items.map(({ code, tag, platform, updatedAt }) => ({
+        code,
+        tag,
+        platform,
+        updatedAt: Number(updatedAt) || 0,
+      }))
     },
 
     buildHoldingsMap() {
@@ -321,6 +405,25 @@ export const useFundStore = defineStore('fund', {
         }
       }
       return map
+    },
+
+    saveCloudVersion(v) {
+      const num = Number(v) || 0
+      this.cloudVersion = num
+      try { localStorage.setItem(CLOUD_VER_KEY, String(num)) } catch (e) {}
+    },
+
+    async setCustomSyncPassphrase(pass) {
+      const clean = String(pass || '').trim()
+      this.customSyncPassphrase = clean
+      try {
+        if (clean) localStorage.setItem(CUSTOM_PASS_KEY, clean)
+        else localStorage.removeItem(CUSTOM_PASS_KEY)
+      } catch (e) {}
+      if (this.member.isMember && this.syncCode && this.syncHoldings) {
+        await this.pushCloud(true)
+      }
+      this.showToast(clean ? '已启用自定义口令零知识加密同步' : '已切换回默认激活码加密同步')
     },
 
     async toggleSyncHoldings(val) {
@@ -344,29 +447,65 @@ export const useFundStore = defineStore('fund', {
       pushTimer = setTimeout(() => { this.pushCloud(false) }, 1500)
     },
 
-    async pushCloud(force = false) {
+    async pushCloud(force = false, _conflictRetried = false) {
       if (!this.member.isMember || !this.syncCode || this.syncing) return false
       const cleanItems = this.buildCloudPayload()
       const holdMap = this.syncHoldings ? this.buildHoldingsMap() : null
-      const hash = JSON.stringify({ cleanItems, syncHoldings: this.syncHoldings, holdMap })
+      const txnsMap = this.syncHoldings ? this.txnsByCode : null
+      const hash = JSON.stringify({ cleanItems, syncHoldings: this.syncHoldings, holdMap, txnsMap, custom: Boolean(this.customSyncPassphrase) })
       if (!force && hash === lastPushedHash) return true
       try {
         let encryptedHoldings = ''
-        if (this.syncHoldings && holdMap && Object.keys(holdMap).length > 0) {
-          encryptedHoldings = await encryptHoldings(holdMap, this.syncCode)
+        const hasHoldOrTxns = (holdMap && Object.keys(holdMap).length > 0) || (txnsMap && Object.keys(txnsMap).length > 0)
+        if (this.syncHoldings && hasHoldOrTxns) {
+          const useCustom = Boolean(this.customSyncPassphrase)
+          encryptedHoldings = await encryptHoldings(
+            holdMap || {},
+            useCustom ? this.customSyncPassphrase : this.syncCode,
+            { txnsMap, isCustomPassphrase: useCustom }
+          )
         }
-        const res = await apiPost('/api/data', {
+        const payload = {
           code: this.syncCode,
           clientId: this.clientId,
           items: cleanItems,
           encryptedHoldings,
-        })
+        }
+        if (this.cloudVersion > 0) payload.baseVersion = this.cloudVersion
+
+        const res = await apiPost('/api/data', payload)
+        // 乐观锁冲突（409）：远端有更新版本，自动按单基 updatedAt 三方合并后重试提交
+        if (res.code === 409 && !_conflictRetried) {
+          const remoteItems = Array.isArray(res.items) ? res.items : []
+          let remoteHold = null
+          if (this.syncHoldings && res.encryptedHoldings) {
+            remoteHold = await decryptHoldings(res.encryptedHoldings, this.syncCode, this.customSyncPassphrase)
+          }
+          const remoteExpanded = remoteItems.map((it) => {
+            const h = remoteHold && remoteHold[it.code]
+            return {
+              ...it,
+              shares: Number(h?.shares) > 0 ? Number(h.shares) : 0,
+              cost: Number(h?.cost) > 0 ? Number(h.cost) : 0,
+            }
+          })
+          this.items = mergeCloudItems(this.items, remoteExpanded, 100)
+          if (remoteHold && remoteHold._txns) {
+            this.txnsByCode = mergeTxnsMap(this.txnsByCode, remoteHold._txns)
+            this.saveTxns()
+          }
+          this.saveItems()
+          this.saveCloudVersion(res.version || this.cloudVersion)
+          return this.pushCloud(true, true)
+        }
+
         if (res.code !== 0) {
           this.setBanner('cloud', { type: 'err', msg: '云同步失败：' + (res.msg || '请稍后重试') })
           return false
         } else {
           lastPushedHash = hash
           this.lastSyncAt = Date.now()
+          if (res.version) this.saveCloudVersion(res.version)
           this.setBanner('cloud', null)
           return true
         }
@@ -385,16 +524,23 @@ export const useFundStore = defineStore('fund', {
       let ok = false
       try {
         const res = await apiGet('/api/data?code=' + encodeURIComponent(this.syncCode) + '&clientId=' + encodeURIComponent(this.clientId), true)
+        if (res && typeof res.version === 'number') this.saveCloudVersion(res.version)
         if (res && Array.isArray(res.items)) {
           const localHold = new Map(this.items.map((it) => [it.code, { shares: it.shares, cost: it.cost }]))
           let cloudHold = null
           if (this.syncHoldings && res.encryptedHoldings) {
-            cloudHold = await decryptHoldings(res.encryptedHoldings, this.syncCode)
+            cloudHold = await decryptHoldings(res.encryptedHoldings, this.syncCode, this.customSyncPassphrase)
+            if (cloudHold === null && res.encryptedHoldings.startsWith('v2:')) {
+              this.setBanner('cloud', { type: 'warn', msg: '云端持仓使用了自定义口令加密，请在会员中心输入一致的自定义口令以解密' })
+            }
+          }
+          if (cloudHold && cloudHold._txns) {
+            this.txnsByCode = mergeTxnsMap(this.txnsByCode, cloudHold._txns)
+            this.saveTxns()
           }
           const cloudItems = res.items.filter((it) => it && /^\d{6}$/.test(it.code)).map((it) => {
             const loc = localHold.get(it.code)
             const cld = cloudHold && cloudHold[it.code]
-            // 若开启持仓同步：优先使用云端持仓（首次合并若本地有而云端无，则保留本地并回写云端）
             let shares = loc?.shares || 0
             let cost = loc?.cost || 0
             if (this.syncHoldings && cld) {
@@ -414,30 +560,25 @@ export const useFundStore = defineStore('fund', {
               shares,
               cost,
               platform: PLATFORM_MAP[it.platform] ? it.platform : '',
+              updatedAt: Number(it.updatedAt) || 0,
             }
           })
           if (mergeLocal && this.items.length > 0) {
-            const seen = new Set(cloudItems.map((it) => it.code))
-            const defaultSet = new Set(DEFAULT_ITEMS.map((d) => d.code))
-            const isPureDefault =
-              this.items.length === DEFAULT_ITEMS.length &&
-              this.items.every((it) => defaultSet.has(it.code) && !it.shares && !it.tag && !it.platform)
-            if (!isPureDefault) {
-              for (const localIt of this.items) {
-                if (!seen.has(localIt.code) && cloudItems.length < 100) {
-                  cloudItems.push(localIt)
-                  seen.add(localIt.code)
-                  needMergePush = true
-                }
-              }
-            }
+            const beforeLen = cloudItems.length
+            const merged = mergeCloudItems(this.items, cloudItems, 100)
+            if (merged.length !== beforeLen) needMergePush = true
+            this.items = merged
+          } else {
+            this.items = cloudItems
           }
-          this.items = cloudItems
           const curHoldMap = this.syncHoldings ? this.buildHoldingsMap() : null
+          const curTxnsMap = this.syncHoldings ? this.txnsByCode : null
           lastPushedHash = JSON.stringify({
             cleanItems: this.buildCloudPayload(),
             syncHoldings: this.syncHoldings,
             holdMap: curHoldMap,
+            txnsMap: curTxnsMap,
+            custom: Boolean(this.customSyncPassphrase),
           })
           this.lastSyncAt = Date.now()
           this.saveItems()
@@ -535,7 +676,10 @@ export const useFundStore = defineStore('fund', {
       ))
 
       this.funds = responses.flatMap((r) => (Array.isArray(r.data) ? r.data : []))
-      if (!networkFailed) this.saveFundsCache()
+      if (!networkFailed) {
+        this.saveFundsCache()
+        this.recordDailyPnlSnapshot()
+      }
 
       if (networkFailed) {
         const hasCache = prevByCode.size > 0
@@ -686,6 +830,7 @@ export const useFundStore = defineStore('fund', {
       const it = this.items.find((x) => x.code === code)
       if (it) {
         it.tag = String(tag || '').slice(0, 20)
+        it.updatedAt = Date.now()
         this.afterDataChange()
       }
     },
@@ -696,6 +841,7 @@ export const useFundStore = defineStore('fund', {
       it.shares = Number.isFinite(shares) && shares > 0 ? shares : 0
       it.cost = Number.isFinite(cost) && cost > 0 ? cost : 0
       it.platform = PLATFORM_MAP[platform] ? platform : ''
+      it.updatedAt = Date.now()
       this.afterDataChange()
       this.showToast(
         this.member.isMember && this.syncCode && this.syncHoldings

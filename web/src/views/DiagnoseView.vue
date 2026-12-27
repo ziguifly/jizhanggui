@@ -86,6 +86,26 @@
             </div>
           </div>
 
+          <!-- 组合大类资产配比穿透（权益 / 债券 / 现金 / 其他） -->
+          <div v-if="report.assetAllocation" class="diag-alloc-card">
+            <div class="diag-alloc-hd">
+              <strong>大类资产配比穿透</strong>
+              <span>权益 {{ report.assetAllocation.stock }}% · 债券 {{ report.assetAllocation.bond }}% · 现金 {{ report.assetAllocation.cash }}%</span>
+            </div>
+            <div class="diag-alloc-bar">
+              <div v-if="report.assetAllocation.stock > 0" class="alloc-seg stock" :style="{ width: report.assetAllocation.stock + '%' }"></div>
+              <div v-if="report.assetAllocation.bond > 0" class="alloc-seg bond" :style="{ width: report.assetAllocation.bond + '%' }"></div>
+              <div v-if="report.assetAllocation.cash > 0" class="alloc-seg cash" :style="{ width: report.assetAllocation.cash + '%' }"></div>
+              <div v-if="report.assetAllocation.other > 0" class="alloc-seg other" :style="{ width: report.assetAllocation.other + '%' }"></div>
+            </div>
+            <div class="diag-alloc-legend">
+              <span><i class="dot stock"></i>股票权益 {{ report.assetAllocation.stock }}%</span>
+              <span><i class="dot bond"></i>债券固收 {{ report.assetAllocation.bond }}%</span>
+              <span><i class="dot cash"></i>现金货币 {{ report.assetAllocation.cash }}%</span>
+              <span v-if="report.assetAllocation.other > 0"><i class="dot other"></i>其他 {{ report.assetAllocation.other }}%</span>
+            </div>
+          </div>
+
           <div v-if="report.insights?.length" class="diag-insights">
             <strong>客观集中度摘要（{{ report.summary.weightMode === 'portfolio' ? '按本地持仓市值加权' : '按等权测算' }}）</strong>
             <ul>
@@ -102,6 +122,9 @@
             </button>
             <button type="button" class="diag-tab" :class="{ active: activeTab === 'funds' }" @click="activeTab = 'funds'">
               基金明细 ({{ report.summary.fundCount }})
+            </button>
+            <button type="button" class="diag-tab" :class="{ active: activeTab === 'corr' }" @click="openCorrTab">
+              同质化检测
             </button>
           </div>
 
@@ -144,7 +167,7 @@
           </div>
 
           <!-- Tab 3: 基金明细 -->
-          <div v-else class="diag-section">
+          <div v-else-if="activeTab === 'funds'" class="diag-section">
             <h3>参与基金覆盖明细 <small>{{ report.summary.coveredCount }} / {{ report.summary.fundCount }} 只含股票重仓</small></h3>
             <div v-for="fd in report.fundDetails" :key="fd.code" class="diag-fund-item">
               <div class="diag-fund-top">
@@ -155,6 +178,35 @@
                 {{ fd.period || '季报' }}重仓：{{ fd.topStocks.map((x) => `${x.name}(${x.weight}%)`).join('、') }}
               </div>
             </div>
+          </div>
+
+          <!-- Tab 4: 基金同质化 / 相关性检测（会员） -->
+          <div v-else class="diag-section">
+            <h3>基金走势同质化检测 <small>基于近 60 个交易日日涨跌幅相关系数（最多前 8 只）</small></h3>
+            <div v-if="!store.member.isMember" class="diag-lock" style="margin-top:8px;">
+              基金相关性/同质化检测为会员专享，可一眼识别走势重合度 ≥ 85% 的重复持仓基金 →
+              <button type="button" class="btn-ghost btn-sm" style="margin-left:4px;padding:2px 9px;" @click="store.memberModalOpen = true">
+                立即兑换激活码
+              </button>
+            </div>
+            <div v-else-if="corrLoading" class="diagnose-loading">正在计算近 60 日净值相关系数…</div>
+            <div v-else-if="corrErr" class="diagnose-loading">{{ corrErr }}</div>
+            <template v-else-if="corrReport">
+              <p v-if="corrReport.pairs.length === 0" class="diag-bar-sub">所选基金暂无足够共同交易日数据用于计算相关性。</p>
+              <div v-for="p in corrReport.pairs" :key="p.codeA + '_' + p.codeB" class="diag-bar-row">
+                <div class="diag-bar-top">
+                  <div>
+                    <span class="diag-bar-name">{{ p.nameA }} ↔ {{ p.nameB }}</span>
+                    <span v-if="p.highOverlap" class="diag-badge">高度重合</span>
+                  </div>
+                  <strong :class="{ up: p.highOverlap }">{{ (p.corr * 100).toFixed(1) }}%</strong>
+                </div>
+                <div class="diag-bar-track">
+                  <div class="diag-bar-fill" :class="{ sector: !p.highOverlap }" :style="{ width: Math.max(0, Math.min(100, p.corr * 100)) + '%' }"></div>
+                </div>
+                <div class="diag-bar-sub">样本：近 {{ p.samples }} 个共同交易日 · 皮尔逊相关系数 r = {{ p.corr }}</div>
+              </div>
+            </template>
           </div>
 
           <div v-if="!report.isMember && (report.totalStocksCount > 1 || report.totalSectorsCount > 1)" class="diag-lock">
@@ -188,6 +240,35 @@ const activeTab = ref('stocks')
 const loading = ref(false)
 const errorMsg = ref('')
 const report = ref(null)
+const corrLoading = ref(false)
+const corrErr = ref('')
+const corrReport = ref(null)
+
+async function openCorrTab() {
+  activeTab.value = 'corr'
+  if (!store.member.isMember || corrLoading.value || corrReport.value) return
+  if (selected.value.length < 2) {
+    corrErr.value = '请至少勾选 2 只基金后再查看同质化检测'
+    return
+  }
+  corrLoading.value = true
+  corrErr.value = ''
+  const codes = selected.value.slice(0, 8)
+  const names = {}
+  for (const c of codes) {
+    const f = store.fundsByCode.get(c)
+    if (f?.name) names[c] = f.name
+  }
+  try {
+    const res = await apiPost('/api/diagnose/corr', { codes, names, clientId: store.clientId })
+    if (res.code !== 0 || !res.data) corrErr.value = res.msg || '相关性检测暂不可用'
+    else corrReport.value = res.data
+  } catch (e) {
+    corrErr.value = friendlyError(e)
+  } finally {
+    corrLoading.value = false
+  }
+}
 
 const maxStockW = computed(() => Math.max(...(report.value?.stocks || []).map((x) => x.totalWeight), 1))
 const maxSectorW = computed(() => Math.max(...(report.value?.sectors || []).map((x) => x.weight), 1))
@@ -222,6 +303,8 @@ async function runDiagnose() {
   if (window.innerWidth <= 720) pickerCollapsed.value = true
   loading.value = true
   errorMsg.value = ''
+  corrReport.value = null
+  corrErr.value = ''
 
   const picked = store.items.filter((it) => selected.value.includes(it.code)).slice(0, 20)
   const codes = picked.map((it) => it.code)

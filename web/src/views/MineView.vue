@@ -81,6 +81,15 @@
           </span>
         </div>
 
+        <button type="button" class="mine-cell" @click="store.profitCalendarOpen = true">
+          <span class="mine-cell-ico" style="background: rgba(225,29,72,0.12); color: var(--up);">📅</span>
+          <div class="mine-cell-body">
+            <strong>收益日历</strong>
+            <span>按月回顾本机每日持仓盈亏与胜率</span>
+          </div>
+          <span class="mine-chev">›</span>
+        </button>
+
         <button type="button" class="mine-cell" @click="store.ioModalOpen = true">
           <span class="mine-cell-ico" style="background: rgba(16,185,129,0.12); color: #059669;">⇅</span>
           <div class="mine-cell-body">
@@ -94,6 +103,17 @@
       <!-- 分组 2：外观与显示 -->
       <div class="mine-group-label">外观与显示</div>
       <section class="mine-group">
+        <div class="mine-cell" role="button" tabindex="0" @click="store.togglePrivacyMask()">
+          <span class="mine-cell-ico" style="background: rgba(99,102,241,0.12); color: var(--brand);">{{ store.privacyMasked ? '🙈' : '👁' }}</span>
+          <div class="mine-cell-body">
+            <strong>隐私防窥模式</strong>
+            <span>{{ store.privacyMasked ? '已隐藏所有持仓金额与盈亏数字' : '开启后所有金额显示为 ****' }}</span>
+          </div>
+          <span class="native-switch" :class="{ on: store.privacyMasked }" aria-hidden="true">
+            <span class="native-switch-thumb"></span>
+          </span>
+        </div>
+
         <div class="mine-cell" role="button" tabindex="0" @click="store.toggleTheme()">
           <span class="mine-cell-ico" style="background: rgba(245,158,11,0.14); color: #d97706;">{{ store.theme === 'dark' ? '☀' : '☾' }}</span>
           <div class="mine-cell-body">

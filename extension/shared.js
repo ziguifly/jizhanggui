@@ -88,6 +88,26 @@
     return { marketValue, totalProfit, totalRate, dayProfit, price }
   }
 
+  async function solvePow(difficulty) {
+    const bits = Math.min(20, Math.max(0, parseInt(difficulty, 10) || 0))
+    if (bits === 0) return null
+    const ts = Math.floor(Date.now() / 1000)
+    const enc = new TextEncoder()
+    for (let nonce = 0; nonce < 2000000; nonce++) {
+      const digest = new Uint8Array(
+        await crypto.subtle.digest('SHA-256', enc.encode(`jzg-pow:${ts}:${nonce}`))
+      )
+      let zeroBits = 0
+      for (const byte of digest) {
+        if (byte === 0) { zeroBits += 8; continue }
+        zeroBits += Math.clz32(byte) - 24
+        break
+      }
+      if (zeroBits >= bits) return { ts, nonce: String(nonce) }
+    }
+    return null
+  }
+
   async function ensureSession(apiBase, appKey = '', forceRefresh = false) {
     const base = String(apiBase || DEFAULT_API).replace(/\/$/, '')
     if (!forceRefresh) {
@@ -108,10 +128,20 @@
     pendingSession = (async () => {
       const headers = { 'Content-Type': 'application/json' }
       if (appKey) headers['X-App-Key'] = appKey
+      const bodyObj = {}
+      if (!appKey) {
+        try {
+          const cfgRes = await fetch(`${base}/api/session/config`, { cache: 'no-store' })
+          if (cfgRes.ok) {
+            const cfg = await cfgRes.json()
+            if (cfg?.data?.powDifficulty > 0) bodyObj.pow = await solvePow(cfg.data.powDifficulty)
+          }
+        } catch (e) {}
+      }
       const res = await fetch(`${base}/api/session`, {
         method: 'POST',
         headers,
-        body: '{}',
+        body: JSON.stringify(bodyObj),
         cache: 'no-store',
       })
       if (!res.ok) throw new Error('HTTP ' + res.status)
@@ -182,7 +212,8 @@
     return await res.json()
   }
 
-  const SALT_PREFIX = 'jizhanggui-holdings-e2e-v1:'
+  const SALT_PREFIX_V1 = 'jizhanggui-holdings-e2e-v1:'
+  const SALT_PREFIX_V2 = 'jizhanggui-holdings-e2e-v2-custom:'
 
   function bytesToBase64(bytes) {
     let bin = ''
@@ -198,12 +229,13 @@
     return out
   }
 
-  async function deriveAesKey(passphrase) {
-    const norm = String(passphrase || '').trim().toUpperCase()
+  async function deriveAesKey(passphrase, version = 'v1') {
+    const norm = version === 'v2' ? String(passphrase || '').trim() : String(passphrase || '').trim().toUpperCase()
+    const saltPrefix = version === 'v2' ? SALT_PREFIX_V2 : SALT_PREFIX_V1
     const enc = new TextEncoder()
     const keyMat = await crypto.subtle.importKey('raw', enc.encode(norm), 'PBKDF2', false, ['deriveKey'])
     return crypto.subtle.deriveKey(
-      { name: 'PBKDF2', salt: enc.encode(SALT_PREFIX + norm), iterations: 100000, hash: 'SHA-256' },
+      { name: 'PBKDF2', salt: enc.encode(saltPrefix + norm), iterations: 100000, hash: 'SHA-256' },
       keyMat,
       { name: 'AES-GCM', length: 256 },
       false,
@@ -211,7 +243,8 @@
     )
   }
 
-  async function encryptHoldings(holdingsMap, passphrase) {
+  async function encryptHoldings(holdingsMap, passphrase, opts = {}) {
+    const version = opts.isCustomPassphrase ? 'v2' : 'v1'
     const clean = {}
     for (const [code, h] of Object.entries(holdingsMap || {})) {
       if (!/^\d{6}$/.test(code)) continue
@@ -219,20 +252,23 @@
       const cost = Number(h?.cost) > 0 ? Number(h.cost) : 0
       if (shares > 0 || cost > 0) clean[code] = { shares, cost }
     }
-    const key = await deriveAesKey(passphrase)
+    const key = await deriveAesKey(passphrase, version)
     const iv = crypto.getRandomValues(new Uint8Array(12))
     const plain = new TextEncoder().encode(JSON.stringify(clean))
     const cipher = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plain)
-    return `v1:${bytesToBase64(iv)}.${bytesToBase64(cipher)}`
+    return `${version}:${bytesToBase64(iv)}.${bytesToBase64(cipher)}`
   }
 
-  async function decryptHoldings(cipherText, passphrase) {
+  async function decryptHoldings(cipherText, passphrase, customPassphrase = '') {
     const raw = String(cipherText || '').trim()
-    if (!raw.startsWith('v1:') || !raw.includes('.')) return null
+    const version = raw.startsWith('v2:') ? 'v2' : (raw.startsWith('v1:') ? 'v1' : '')
+    if (!version || !raw.includes('.')) return null
+    const secret = version === 'v2' ? (customPassphrase || passphrase) : passphrase
+    if (!secret) return null
     try {
       const [ivB64, ctB64] = raw.slice(3).split('.')
       if (!ivB64 || !ctB64) return null
-      const key = await deriveAesKey(passphrase)
+      const key = await deriveAesKey(secret, version)
       const plainBuf = await crypto.subtle.decrypt(
         { name: 'AES-GCM', iv: base64ToBytes(ivB64) },
         key,
