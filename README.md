@@ -1,7 +1,3 @@
-<p align="center">
-  <img src="./web/public/assets/banner.webp" alt="基掌柜 Banner" width="100%" />
-</p>
-
 # 基掌柜（jizhanggui）
 
 <p align="center">
@@ -27,31 +23,6 @@
   <a href="https://github.com/ziguifly/jizhanggui/releases">📦 Releases 下载（APK / 扩展）</a>
 </p>
 
-> 🎁 **内测期间全功能免费体验**：当前项目处于内测阶段，基础功能免费且无广告；前往 [基掌柜官网](https://jizhanggui.app/pricing) 点击「联系客服 / 领内测码」或微信扫描下方二维码即可免费领取 Pro 体验码（解锁 100 只自选、60 秒刷新、完整穿透体检与多端加密云同步）。
->
-> <p align="center">
->   <img src="./web/public/assets/wechat-support.webp" alt="基掌柜微信客服二维码" width="180" />
-> </p>
-
----
-
-## 本仓库是什么（开源边界说明）
-
-为了兼顾**用户隐私透明**与**线上防刷稳定性**，基掌柜采用「客户端开源 + 托管后端」模式：
-
-- **✅ 本仓库完全开源（MIT）**：Web 前端工作台（`web/`）、浏览器本地 AES-256-GCM 加密模块（`web/src/utils/crypto.js`）、Chrome/Edge 扩展源码（`extension/`）以及 Android Capacitor 封装工程（`android-app/`）。
-  - 你可以随时审计源码，确认**持仓份额、成本价与持仓金额绝不上传服务器**，跨端同步时仅在本地加密后上传密文。
-- **🔒 独立托管服务（闭源）**：盘中行情测算、防脚本会话鉴权与云同步 API 由 [https://jizhanggui.app](https://jizhanggui.app) 统一托管维护。
-
----
-
-## 普通用户如何使用（推荐）
-
-- **网页 / 手机 PWA（免安装）**：直接访问 [https://jizhanggui.app/app](https://jizhanggui.app/app)，手机端支持「添加到主屏幕」类原生体验。
-- **Android 客户端 / 浏览器扩展**：请前往本仓库 [Releases 页面](https://github.com/ziguifly/jizhanggui/releases) 下载**已打包好的正式版** `jizhanggui-android.apk` 与 `jizhanggui-extension.zip`（已内置正式客户端配置，下载即用）。
-
-> ⚠️ 源码目录 `extension/` 中不包含线上客户端通行密钥，直接加载未打包源码无法通过线上人机验证；日常使用请下载 Releases 中的正式发布包。
-
 ---
 
 ## 界面预览
@@ -59,6 +30,16 @@
 | 自选与多平台分组 | 组合穿透体检 |
 |---|---|
 | ![自选工作台](./web/public/assets/shot-home.webp) | ![组合穿透体检](./web/public/assets/shot-diagnose.webp) |
+
+---
+
+## 开源说明
+
+为了兼顾**用户隐私透明**与**线上防刷稳定性**，基掌柜采用「客户端开源 + 托管后端」模式：
+
+- **✅ 本仓库完全开源（MIT）**：Web 前端工作台（`web/`）、浏览器本地 AES-256-GCM 加密模块（`web/src/utils/crypto.js`）、Chrome/Edge 扩展源码（`extension/`）以及 Android Capacitor 封装工程（`android-app/`）。
+  - 你可以随时审计源码，确认**持仓份额、成本价与持仓金额绝不上传服务器**，跨端同步时仅在本地加密后上传密文。
+- **🔒 独立托管服务（闭源）**：盘中行情测算、防脚本会话鉴权与云同步 API 由 [https://jizhanggui.app](https://jizhanggui.app) 统一托管维护。
 
 ## 核心特性
 
